@@ -1,6 +1,16 @@
 var async = require('async');
 var helpers = require('../../../helpers/aws');
 
+function usesRetainPolicy(template) {
+    var resources = template.Resources;
+    if (!resources || typeof resources !== 'object') return false;
+
+    return Object.keys(resources).some(function(logicalId) {
+        var resource = resources[logicalId];
+        return !!resource && resource.DeletionPolicy === 'Retain';
+    });
+}
+
 module.exports = {
     title: 'CloudFormation Deletion Policy In Use',
     category: 'CloudFormation',
@@ -47,8 +57,14 @@ module.exports = {
                 }
 
                 if (template.data.TemplateBody) {
-                    // eslint-disable-next-line no-useless-escape
-                    var deletionPolicy = template.data.TemplateBody.includes('DeletionPolicy\":\"Retain');
+                    var parsedTemplate = helpers.parseCloudFormationTemplate(template.data.TemplateBody);
+
+                    if (!parsedTemplate || typeof parsedTemplate !== 'object') {
+                        helpers.addResult(results, 3, 'Unable to parse CloudFormation stack template', region, resource);
+                        continue;
+                    }
+
+                    var deletionPolicy = usesRetainPolicy(parsedTemplate);
                     
                     if (deletionPolicy) {
                         helpers.addResult(results, 0,

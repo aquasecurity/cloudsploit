@@ -1736,6 +1736,59 @@ let getLambdaTargetELBs = function(cache, source, region) {
     return lambdaELBMap;
 };
 
+var CFN_INTRINSIC_TAGS = ['Ref', 'Condition', 'Base64', 'Cidr', 'FindInMap', 'GetAtt', 'GetAZs',
+    'ImportValue', 'Join', 'Length', 'Select', 'Split', 'Sub', 'ToJsonString', 'Transform',
+    'And', 'Equals', 'If', 'Not', 'Or'];
+
+var cfnYamlSchema;
+
+function getCfnYamlSchema(yaml) {
+    if (cfnYamlSchema) return cfnYamlSchema;
+
+    var types = [];
+    CFN_INTRINSIC_TAGS.forEach(function(name) {
+        var key = (name === 'Ref' || name === 'Condition') ? name : 'Fn::' + name;
+        ['scalar', 'sequence', 'mapping'].forEach(function(kind) {
+            types.push(new yaml.Type('!' + name, {
+                kind: kind,
+                construct: function(data) {
+                    var obj = {};
+                    if (name === 'GetAtt' && kind === 'scalar' && typeof data === 'string') {
+                        var dot = data.indexOf('.');
+                        obj[key] = dot > -1 ? [data.slice(0, dot), data.slice(dot + 1)] : [data];
+                    } else {
+                        obj[key] = data;
+                    }
+                    return obj;
+                }
+            }));
+        });
+    });
+
+    if (yaml.DEFAULT_SCHEMA && typeof yaml.DEFAULT_SCHEMA.extend === 'function') {
+        cfnYamlSchema = yaml.DEFAULT_SCHEMA.extend(types);
+    } else {
+        cfnYamlSchema = yaml.Schema.create(yaml.DEFAULT_SAFE_SCHEMA, types);
+    }
+    return cfnYamlSchema;
+}
+
+function parseCloudFormationTemplate(body) {
+    if (body && typeof body === 'object') return body;
+    if (typeof body !== 'string') return null;
+
+    try {
+        return JSON.parse(body);
+    } catch (jsonErr) {
+        try {
+            var yaml = require('js-yaml');
+            return yaml.load(body, { schema: getCfnYamlSchema(yaml) });
+        } catch (yamlErr) {
+            return null;
+        }
+    }
+}
+
 module.exports = {
     addResult: addResult,
     findOpenPorts: findOpenPorts,
@@ -1780,6 +1833,7 @@ module.exports = {
     checkNetworkInterface: checkNetworkInterface,
     checkNetworkExposure: checkNetworkExposure,
     getAttachedELBs: getAttachedELBs,
+    parseCloudFormationTemplate: parseCloudFormationTemplate,
     getLambdaTargetELBs
 };
 
